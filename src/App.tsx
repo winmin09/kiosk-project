@@ -635,16 +635,21 @@ export default function App() {
     }
   };
 
+  const visibleVoiceMenuNames = MENU_ITEMS
+    .filter((item) => item.category === selectedCategory)
+    .map((item) => item.name)
+    .join(', ');
+
   const voicePrompt = selectedOptionItem
-    ? `${selectedOptionItem.name} 옵션을 선택해 주세요. ${selectedOptionItem.allowedTemperatures.includes('ICE') ? '아이스' : ''}${selectedOptionItem.allowedTemperatures.includes('ICE') && selectedOptionItem.allowedTemperatures.includes('HOT') ? ' 또는 ' : ''}${selectedOptionItem.allowedTemperatures.includes('HOT') ? '핫' : ''}${selectedOptionItem.allowedOptions.includes('shot') ? ', 샷 추가' : ''}${selectedOptionItem.allowedOptions.includes('syrup') ? ', 시럽 추가' : ''} 중 원하는 옵션을 말씀해 주세요. 말씀하지 않은 추가 옵션은 선택하지 않습니다.`
+    ? `${selectedOptionItem.name} 옵션입니다. ${selectedOptionItem.allowedTemperatures.includes('ICE') ? '아이스' : ''}${selectedOptionItem.allowedTemperatures.includes('ICE') && selectedOptionItem.allowedTemperatures.includes('HOT') ? ' 또는 ' : ''}${selectedOptionItem.allowedTemperatures.includes('HOT') ? '핫' : ''}${selectedOptionItem.allowedOptions.includes('shot') ? ', 샷 추가' : ''}${selectedOptionItem.allowedOptions.includes('syrup') ? ', 시럽 추가' : ''} 중 원하는 것만 말씀해 주세요.`
     : showMembershipPopup
     ? '멤버십 포인트를 적립하시겠습니까? 휴대폰 번호로 적립하려면 적립, 건너뛰려면 적립 안함이라고 말씀해 주세요.'
     : kioskStep === 1
-      ? '주문 방식을 선택해 주세요. 매장에서 먹고 가기는 매장, 가져가실 때는 포장이라고 말씀해 주세요.'
+      ? '주문 방식을 선택해 주세요. 먹고 가기 또는 포장하기라고 말씀해 주세요.'
       : kioskStep === 2
-        ? '현재 메뉴를 안내해 드립니다. 아메리카노, 카페라떼, 바닐라라떼, 레몬에이드, 복숭아 아이스티, 초코 조각케이크, 플레인 크로플이 있습니다. 원하는 메뉴 이름이나 커피, 에이드와 티, 디저트 중 하나를 말씀해 주세요.'
+        ? `현재 메뉴는 ${visibleVoiceMenuNames}입니다. 메뉴 이름을 말씀해 주세요. 다른 종류는 커피, 에이드와 티, 디저트라고 말씀해 주세요.`
         : kioskStep === 4
-          ? '결제수단을 선택해 주세요. 현금 결제, 카드 결제, 포인트 결제 중 하나를 말씀해 주세요.'
+          ? '결제수단은 현금, 카드, 포인트입니다. 원하는 결제수단을 말씀해 주세요.'
           : '무엇을 도와드릴까요? 음성 시작 버튼을 누르면 현재 화면의 선택지를 안내해 드립니다.';
 
   // Step 5: Cash insertion simulation

@@ -44,7 +44,8 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'ko-KR';
-      utterance.rate = 0.95;
+      utterance.rate = 0.82;
+      utterance.volume = 1;
       window.speechSynthesis.speak(utterance);
     }
   };
@@ -73,7 +74,30 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     shouldRestartRef.current = true;
     setIsListening(true);
     setMessage('듣고 있습니다. 원하시는 메뉴나 기능을 말씀해 주세요.');
-    speak(prompt);
+    const startRecognitionAfterGuide = () => {
+      window.setTimeout(() => {
+        if (!shouldRestartRef.current) return;
+        try {
+          recognition.start();
+        } catch {
+          // 이미 시작된 경우에는 무시합니다.
+        }
+      }, 180);
+    };
+
+    // 안내 음성의 onend에서 바로 인식을 시작해, 음성 안내가 잘리지 않도록 합니다.
+    if ('speechSynthesis' in window) {
+      const utterance = new SpeechSynthesisUtterance(prompt);
+      utterance.lang = 'ko-KR';
+      utterance.rate = 0.82;
+      utterance.volume = 1;
+      utterance.onend = startRecognitionAfterGuide;
+      utterance.onerror = startRecognitionAfterGuide;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    } else {
+      startRecognitionAfterGuide();
+    }
 
     recognition.onresult = (event) => {
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
@@ -121,12 +145,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       }, 250);
     };
 
-    // 음성 안내가 끝난 뒤 인식을 시작해 안내 음성이 명령으로 들어가지 않게 합니다.
-    if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
-      window.speechSynthesis.addEventListener('end', () => recognition.start(), { once: true });
-    } else {
-      recognition.start();
-    }
+    // 음성 안내가 끝난 뒤 startRecognitionAfterGuide가 인식을 시작합니다.
   };
 
   useEffect(() => () => {
