@@ -30,8 +30,23 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
       body: form,
     });
     const result = await response.json();
-    if (!response.ok) return res.status(response.status).json({ error: result?.error?.message || '음성 변환에 실패했습니다.' });
-    res.json({ text: result.text || '' });
+    const rateLimit = {
+      retryAfter: response.headers.get('retry-after'),
+      limitRequests: response.headers.get('x-ratelimit-limit-requests'),
+      remainingRequests: response.headers.get('x-ratelimit-remaining-requests'),
+      resetRequests: response.headers.get('x-ratelimit-reset-requests'),
+      limitAudio: response.headers.get('x-ratelimit-limit-audio'),
+      remainingAudio: response.headers.get('x-ratelimit-remaining-audio'),
+      resetAudio: response.headers.get('x-ratelimit-reset-audio'),
+    };
+    res.set('x-groq-rate-limit', JSON.stringify(rateLimit));
+    if (!response.ok) {
+      return res.status(response.status).json({
+        error: result?.error?.message || '음성 변환에 실패했습니다.',
+        rateLimit,
+      });
+    }
+    res.json({ text: result.text || '', rateLimit });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: '음성 서버 처리 중 오류가 발생했습니다.' });
