@@ -150,7 +150,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     const chunks: Blob[] = [];
     recorderRef.current = recorder;
     setIsListening(true);
-    setMessage('듣고 있습니다. 천천히 말씀해 주세요.');
+    setMessage('듣고 있습니다. 10초 안에 천천히 말씀해 주세요.');
 
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) chunks.push(event.data);
@@ -194,7 +194,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     // 한 문장을 충분히 말할 수 있는 길이로 녹음한 뒤 서버로 보냅니다.
     window.setTimeout(() => {
       if (recorder.state === 'recording') recorder.stop();
-    }, 7000);
+    }, 10000);
   };
 
   const startBrowserRecognition = (promptText: string) => {
