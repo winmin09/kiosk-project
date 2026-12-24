@@ -106,10 +106,12 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
 
         const alternative = result[0];
         const transcript = alternative.transcript.trim();
-        const confidence = alternative.confidence ?? 1;
+        const confidence = alternative.confidence ?? 0;
 
         // 짧은 숨소리·기계음·주변 대화처럼 보이는 결과는 명령으로 처리하지 않습니다.
-        if (transcript.length < 2 || confidence < 0.42) continue;
+        // 일부 모바일 브라우저는 confidence를 0으로 반환하므로, 0은 알 수 없는 값으로 허용합니다.
+        const isLowConfidence = confidence > 0 && confidence < 0.35;
+        if (transcript.length < 2 || isLowConfidence) continue;
 
         setMessage(`“${transcript}”라고 들었습니다.`);
         onCommand(transcript);

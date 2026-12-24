@@ -569,8 +569,9 @@ export default function App() {
   // 음성인식 명령 처리: 시각장애 사용자가 화면을 보지 않고도 주요 단계로 이동할 수 있도록
   // 기존 버튼 핸들러를 그대로 호출합니다.
   const handleVoiceCommand = (rawTranscript: string) => {
-    const transcript = rawTranscript.toLowerCase().replace(/[.,!?]/g, '');
-    const has = (...words: string[]) => words.some((word) => transcript.includes(word));
+    const normalizeSpeech = (text: string) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, '');
+    const transcript = normalizeSpeech(rawTranscript);
+    const has = (...words: string[]) => words.some((word) => transcript.includes(normalizeSpeech(word)));
     const wants = (word: string) => has(word) && !has(`${word} 없이`, `${word} 빼고`, `${word} 안`, `안 ${word}`);
 
     if (selectedOptionItem) {
