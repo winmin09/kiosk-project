@@ -58,6 +58,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     recognition.continuous = true;
     recognition.interimResults = true;
     liveRecognitionRef.current = recognition;
+    recognition.onstart = () => setStatus('실시간 전사 연결됨');
     recognition.onresult = (event: any) => {
       let text = '';
       let finalText = '';
@@ -79,7 +80,11 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         streamRef.current?.getTracks().forEach((track) => track.stop());
       }
     };
-    recognition.onerror = () => undefined;
+    recognition.onerror = (event: any) => {
+      const error = event?.error || '알 수 없는 오류';
+      setStatus(`실시간 전사 오류: ${error}`);
+      setMessage('브라우저가 음성을 받지 못했습니다. 마이크 권한과 네트워크를 확인해 주세요.');
+    };
     recognition.onend = () => {
       if (listeningRef.current && liveRecognitionRef.current === recognition) {
         try { recognition.start(); } catch { /* already starting */ }
