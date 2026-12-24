@@ -13,18 +13,19 @@ app.get('/health', (_req, res) => res.json({ ok: true, service: 'kiosk-voice-ser
 
 app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
   try {
-    if (!process.env.OPENAI_API_KEY) return res.status(500).json({ error: '서버에 OPENAI_API_KEY가 설정되지 않았습니다.' });
+    if (!process.env.GROQ_API_KEY) return res.status(500).json({ error: '서버에 GROQ_API_KEY가 설정되지 않았습니다.' });
     if (!req.file) return res.status(400).json({ error: '음성 파일이 없습니다.' });
 
     const form = new FormData();
     form.append('file', new Blob([req.file.buffer], { type: req.file.mimetype || 'audio/webm' }), req.file.originalname || 'kiosk-voice.webm');
-    form.append('model', 'whisper-1');
+    form.append('model', 'whisper-large-v3-turbo');
     form.append('language', 'ko');
     form.append('temperature', '0');
+    form.append('response_format', 'json');
 
-    const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+      headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
       body: form,
     });
     const result = await response.json();
