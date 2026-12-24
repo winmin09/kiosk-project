@@ -654,6 +654,10 @@ export default function App() {
     }
 
     if (kioskStep === 2) {
+      if (has('결제', '계산', '다음')) {
+        handlePaymentInitiate();
+        return;
+      }
       const matchedItem = MENU_ITEMS.find((item) => has(item.name));
       if (matchedItem) {
         const requestedOptions = has('아이스', '핫', '따뜻', '샷', '시럽');
