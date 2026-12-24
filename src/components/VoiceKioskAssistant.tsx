@@ -58,13 +58,6 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   };
 
   const startListening = async () => {
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) {
-      setMessage('이 브라우저는 음성인식을 지원하지 않습니다. 크롬 브라우저를 사용해 주세요.');
-      speak('현재 브라우저에서는 음성인식을 사용할 수 없습니다. 크롬 브라우저를 사용해 주세요.');
-      return;
-    }
-
     stopListening();
 
     // 음성인식 API가 권한 요청을 생략하는 브라우저가 있어, 버튼 클릭 직후
@@ -80,6 +73,13 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         speak(permissionMessage);
         return;
       }
+    }
+
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      setMessage('마이크 권한은 허용되었지만 이 브라우저는 음성인식을 지원하지 않습니다. Safari 최신 버전이나 Chrome에서 다시 확인해 주세요.');
+      speak('마이크 권한은 허용되었지만 이 브라우저는 음성인식을 지원하지 않습니다.');
+      return;
     }
 
     const recognition = new Recognition();
