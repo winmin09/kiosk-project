@@ -22,6 +22,7 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
     form.append('language', 'ko');
     form.append('temperature', '0');
     form.append('response_format', 'json');
+    form.append('prompt', '카페 키오스크 주문. 먹고 가기, 포장하기, 아메리카노, 카페라떼, 바닐라라떼, 레몬에이드, 복숭아 아이스티, 초코 조각케이크, 플레인 크로플, 커피, 에이드와 티, 디저트, 아이스, 핫, 샷 추가, 시럽 추가, 결제, 현금, 카드, 포인트, 적립, 적립 안함, 뒤로, 다시 말해줘.');
 
     const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
       method: 'POST',
