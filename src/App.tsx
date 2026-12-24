@@ -571,7 +571,39 @@ export default function App() {
   const handleVoiceCommand = (rawTranscript: string) => {
     const normalizeSpeech = (text: string) => text.toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, '');
     const transcript = normalizeSpeech(rawTranscript);
-    const has = (...words: string[]) => words.some((word) => transcript.includes(normalizeSpeech(word)));
+    const editDistance = (left: string, right: string) => {
+      const row = Array.from({ length: right.length + 1 }, (_, index) => index);
+      for (let i = 1; i <= left.length; i += 1) {
+        let diagonal = row[0];
+        row[0] = i;
+        for (let j = 1; j <= right.length; j += 1) {
+          const above = row[j];
+          row[j] = left[i - 1] === right[j - 1]
+            ? diagonal
+            : Math.min(diagonal + 1, row[j] + 1, row[j - 1] + 1);
+          diagonal = above;
+        }
+      }
+      return row[right.length];
+    };
+    const fuzzyIncludes = (target: string) => {
+      const needle = normalizeSpeech(target);
+      if (!needle) return false;
+      if (transcript.includes(needle)) return true;
+
+      // Whisper may turn 포장 into 포자, 카드 into 가드, or 샷 into 삿.
+      // Compare short transcript windows so extra words do not prevent a match.
+      const maxDistance = needle.length <= 2 ? 1 : Math.max(1, Math.floor(needle.length * 0.25));
+      const minWindow = Math.max(1, needle.length - 1);
+      const maxWindow = Math.min(transcript.length, needle.length + 1);
+      for (let size = minWindow; size <= maxWindow; size += 1) {
+        for (let start = 0; start + size <= transcript.length; start += 1) {
+          if (editDistance(needle, transcript.slice(start, start + size)) <= maxDistance) return true;
+        }
+      }
+      return false;
+    };
+    const has = (...words: string[]) => words.some(fuzzyIncludes);
     const wants = (word: string) => has(word) && !has(`${word} 없이`, `${word} 빼고`, `${word} 안`, `안 ${word}`);
 
     if (selectedOptionItem) {
