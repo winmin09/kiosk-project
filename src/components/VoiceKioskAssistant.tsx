@@ -62,6 +62,15 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     }, 80);
   };
 
+  const isReplayRequest = (text: string) => {
+    const normalized = text.toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, '');
+    return normalized.includes('다시')
+      || normalized.includes('한번더')
+      || normalized.includes('메뉴알려')
+      || normalized.includes('카테고리알려')
+      || normalized.includes('뭐가있어');
+  };
+
   const stopListening = () => {
     shouldListenRef.current = false;
     recognitionRef.current?.stop();
@@ -104,7 +113,11 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         const transcript = String(result.text || '').trim();
         if (transcript.length >= 2) {
           setMessage(`“${transcript}”라고 들었습니다.`);
-          onCommand(transcript);
+          if (isReplayRequest(transcript)) {
+            speak(prompt);
+          } else {
+            onCommand(transcript);
+          }
         } else {
           setMessage('잘 듣지 못했어요. 다시 듣고 있습니다.');
         }
@@ -148,7 +161,11 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         const confidence = result[0].confidence ?? 0;
         if (transcript.length < 2 || (confidence > 0 && confidence < 0.35)) continue;
         setMessage(`“${transcript}”라고 들었습니다.`);
-        onCommand(transcript);
+        if (isReplayRequest(transcript)) {
+          speak(promptText);
+        } else {
+          onCommand(transcript);
+        }
       }
     };
 
