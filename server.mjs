@@ -1,0 +1,40 @@
+import express from 'express';
+import multer from 'multer';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const app = express();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024 } });
+const root = path.dirname(fileURLToPath(import.meta.url));
+const port = Number(process.env.PORT || 3000);
+
+app.use(express.static(path.join(root, 'dist')));
+app.get('/health', (_req, res) => res.json({ ok: true, service: 'kiosk-voice-server' }));
+
+app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
+  try {
+    if (!process.env.OPENAI_API_KEY) return res.status(500).json({ error: '서버에 OPENAI_API_KEY가 설정되지 않았습니다.' });
+    if (!req.file) return res.status(400).json({ error: '음성 파일이 없습니다.' });
+
+    const form = new FormData();
+    form.append('file', new Blob([req.file.buffer], { type: req.file.mimetype || 'audio/webm' }), req.file.originalname || 'kiosk-voice.webm');
+    form.append('model', 'whisper-1');
+    form.append('language', 'ko');
+    form.append('temperature', '0');
+
+    const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+      body: form,
+    });
+    const result = await response.json();
+    if (!response.ok) return res.status(response.status).json({ error: result?.error?.message || '음성 변환에 실패했습니다.' });
+    res.json({ text: result.text || '' });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: '음성 서버 처리 중 오류가 발생했습니다.' });
+  }
+});
+
+app.get('*', (_req, res) => res.sendFile(path.join(root, 'dist', 'index.html')));
+app.listen(port, '0.0.0.0', () => console.log(`KIOSK_VOICE_SERVER_READY port=${port}`));
