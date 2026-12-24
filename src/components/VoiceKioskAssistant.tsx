@@ -15,6 +15,7 @@ declare global {
     stop: () => void;
     onresult: ((event: SpeechRecognitionEvent) => void) | null;
     onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+    onstart: (() => void) | null;
     onend: (() => void) | null;
   }
 
@@ -68,8 +69,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     const recognition = new Recognition();
     recognition.lang = 'ko-KR';
     recognition.interimResults = false;
-    // 한 번의 명령 이후에도 계속 듣도록 설정합니다.
-    recognition.continuous = true;
+    // 모바일 브라우저에서 continuous 모드가 불안정할 수 있어 한 문장씩 듣고
+    // onend에서 자동으로 새 세션을 시작합니다. 사용자 입장에서는 계속 듣는 방식입니다.
+    recognition.continuous = false;
+    recognition.interimResults = true;
     recognitionRef.current = recognition;
     shouldRestartRef.current = true;
     setIsListening(true);
@@ -131,8 +134,12 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       // no-speech, aborted, network 오류는 주변 소음이나 모바일 브라우저의
       // 일시적인 인식 종료일 수 있으므로 onend에서 자동으로 다시 시작합니다.
       if (shouldRestartRef.current) {
-        setMessage('잘 듣지 못했어요. 다시 듣고 있습니다. 천천히 말씀해 주세요.');
+        setMessage('다시 듣고 있습니다. 천천히 말씀해 주세요.');
       }
+    };
+
+    recognition.onstart = () => {
+      setIsListening(true);
     };
 
     recognition.onend = () => {
