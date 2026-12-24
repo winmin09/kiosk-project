@@ -21,6 +21,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const sessionActiveRef = useRef(false);
   const busyRef = useRef(false);
   const commandSentRef = useRef(false);
+  const previousPromptRef = useRef(prompt);
   const onCommandRef = useRef(onCommand);
   onCommandRef.current = onCommand;
 
@@ -215,14 +216,18 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   };
 
   useEffect(() => {
-    if (!sessionActiveRef.current || !commandSentRef.current || !streamRef.current) return;
+    const promptChanged = previousPromptRef.current !== prompt;
+    previousPromptRef.current = prompt;
+    if (!sessionActiveRef.current || !streamRef.current || (!commandSentRef.current && !promptChanged)) return;
 
     commandSentRef.current = false;
     const stream = streamRef.current;
     const guideDelay = Math.max(3000, prompt.length * 120 + 500);
     setStatus('다음 화면 안내 중');
     setMessage('다음 화면의 선택지를 안내합니다.');
-    speakPrompt(prompt);
+    window.setTimeout(() => {
+      if (sessionActiveRef.current) speakPrompt(prompt);
+    }, 100);
     window.setTimeout(() => {
       if (sessionActiveRef.current && streamRef.current === stream) {
         startLiveTranscription();
