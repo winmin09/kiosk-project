@@ -116,7 +116,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         const beginRecording = () => {
           if (started || !shouldListenRef.current) return;
           started = true;
-          startServerRecorder(stream, apiUrl);
+          window.setTimeout(() => startServerRecorder(stream, apiUrl), 500);
         };
         if ('speechSynthesis' in window) {
           const utterance = new SpeechSynthesisUtterance(latestPromptRef.current);
@@ -318,7 +318,13 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     let stream: MediaStream;
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('media-not-supported');
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       streamRef.current = stream;
     } catch {
       shouldListenRef.current = false;
