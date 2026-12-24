@@ -49,22 +49,32 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const shouldListenRef = useRef(false);
   const serverBusyRef = useRef(false);
   const autoResumeRef = useRef(false);
+  const replayGuideRef = useRef(false);
   const latestPromptRef = useRef(prompt);
   const latestOnCommandRef = useRef(onCommand);
   latestPromptRef.current = prompt;
   latestOnCommandRef.current = onCommand;
 
-  const speak = (text: string) => {
+  const speak = (text: string, onDone?: () => void) => {
     if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'ko-KR';
     utterance.rate = 0.82;
     utterance.volume = 1;
+    let completed = false;
+    const complete = () => {
+      if (completed) return;
+      completed = true;
+      onDone?.();
+    };
+    utterance.onend = complete;
+    utterance.onerror = complete;
     window.setTimeout(() => {
       window.speechSynthesis.resume();
       window.speechSynthesis.speak(utterance);
     }, 80);
+    if (onDone) window.setTimeout(complete, Math.max(3000, text.length * 180));
   };
 
   const isReplayRequest = (text: string) => {
@@ -161,7 +171,8 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         const audioBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
         if (audioBlob.size < 1000) return;
         const formData = new FormData();
-        formData.append('audio', audioBlob, 'kiosk-voice.webm');
+        const extension = recorder.mimeType.includes('mp4') ? 'm4a' : 'webm';
+        formData.append('audio', audioBlob, `kiosk-voice.${extension}`);
         const response = await fetch(apiUrl, { method: 'POST', body: formData });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || '음성 변환 실패');
@@ -169,7 +180,13 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         if (transcript.length >= 2) {
           setMessage(`“${transcript}”라고 들었습니다.`);
           if (isReplayRequest(transcript)) {
-            speak(latestPromptRef.current);
+            replayGuideRef.current = true;
+            speak(latestPromptRef.current, () => {
+              replayGuideRef.current = false;
+              if (shouldListenRef.current && streamRef.current) {
+                window.setTimeout(() => startServerRecorder(streamRef.current as MediaStream, apiUrl), 300);
+              }
+            });
           } else {
             finishVoiceCommand();
             latestOnCommandRef.current(transcript);
@@ -182,6 +199,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         setMessage('음성을 처리하지 못했어요. 다시 듣고 있습니다.');
       } finally {
         serverBusyRef.current = false;
+        if (replayGuideRef.current) return;
         if (shouldListenRef.current && streamRef.current) {
           window.setTimeout(() => startServerRecorder(streamRef.current as MediaStream, apiUrl), 250);
         }
