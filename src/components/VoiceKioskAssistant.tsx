@@ -114,7 +114,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         form.append('audio', audio, `voice.${extension}`);
         const response = await fetch(getVoiceApiUrl(), { method: 'POST', body: form });
         const result = await response.json();
-        if (response.status === 429) throw new Error('rate-limit');
+        if (response.status === 429) {
+          const limit = result.rateLimit || {};
+          throw new Error(`rate-limit:${JSON.stringify(limit)}`);
+        }
         if (!response.ok) throw new Error(result.error || 'transcribe-failed');
 
         const transcript = String(result.text || '').trim();
@@ -131,11 +134,18 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         }
       } catch (error) {
         console.error('voice transcription error', error);
-        if (error instanceof Error && error.message === 'rate-limit') {
+        if (error instanceof Error && error.message.startsWith('rate-limit:')) {
+          let detail = 'Groq 제한 정보를 받지 못했습니다.';
+          try {
+            const limit = JSON.parse(error.message.slice('rate-limit:'.length));
+            const remaining = limit.remainingRequests || '알 수 없음';
+            const reset = limit.resetRequests || limit.retryAfter || '알 수 없음';
+            detail = `남은 요청: ${remaining}, 초기화: ${reset}`;
+          } catch { /* use generic detail */ }
           listeningRef.current = false;
           setIsListening(false);
           setStatus('Groq 요청 제한');
-          setMessage('음성 서버 요청 제한으로 자동 재시도를 멈췄습니다.');
+          setMessage(`음성 서버 요청 제한으로 중지했습니다. ${detail}`);
           liveRecognitionRef.current?.abort();
           liveRecognitionRef.current = null;
           streamRef.current?.getTracks().forEach((track) => track.stop());
