@@ -123,6 +123,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         form.append('audio', audio, `voice.${extension}`);
         const response = await fetch(getVoiceApiUrl(), { method: 'POST', body: form });
         const result = await response.json();
+        if (response.status === 429) throw new Error('rate-limit');
         if (!response.ok) throw new Error(result.error || 'transcribe-failed');
 
         const transcript = String(result.text || '').trim();
@@ -131,18 +132,34 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
           setMessage('잘 듣지 못했습니다. 다시 듣습니다.');
         } else if (!commandSentRef.current) {
           commandSentRef.current = true;
+          listeningRef.current = false;
           setStatus('인식 완료');
           setMessage(`“${transcript}”라고 들었습니다.`);
           onCommandRef.current(transcript);
+          liveRecognitionRef.current?.abort();
+          liveRecognitionRef.current = null;
+          streamRef.current?.getTracks().forEach((track) => track.stop());
+          streamRef.current = null;
         }
       } catch (error) {
         console.error('voice transcription error', error);
-        setStatus('전사 오류 - 다시 녹음 중');
-        setMessage('인식하지 못했습니다. 다시 듣습니다.');
+        if (error instanceof Error && error.message === 'rate-limit') {
+          listeningRef.current = false;
+          setIsListening(false);
+          setStatus('Groq 요청 제한');
+          setMessage('음성 서버 요청 제한으로 자동 재시도를 멈췄습니다.');
+          liveRecognitionRef.current?.abort();
+          liveRecognitionRef.current = null;
+          streamRef.current?.getTracks().forEach((track) => track.stop());
+          streamRef.current = null;
+        } else {
+          setStatus('전사 오류 - 잠시 후 다시 녹음');
+          setMessage('인식하지 못했습니다. 잠시 후 다시 듣습니다.');
+        }
       } finally {
         busyRef.current = false;
         if (listeningRef.current && streamRef.current) {
-          window.setTimeout(() => startRecorder(streamRef.current as MediaStream), 350);
+          window.setTimeout(() => startRecorder(streamRef.current as MediaStream), 3000);
         }
       }
     };
