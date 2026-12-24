@@ -602,6 +602,9 @@ export default function App() {
       const needle = normalizeSpeech(target);
       if (!needle) return false;
       if (transcript.includes(needle)) return true;
+      // One-syllable commands such as 홈, 티, 차, 샷 are too short for
+      // fuzzy matching; otherwise any unrelated Korean syllable can match.
+      if (needle.length === 1) return false;
 
       // Whisper may turn 포장 into 포자, 카드 into 가드, or 샷 into 삿.
       // Compare short transcript windows so extra words do not prevent a match.
