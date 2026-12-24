@@ -92,16 +92,27 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     shouldListenRef.current = false;
     autoResumeRef.current = true;
     recorderRef.current = null;
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
     setIsListening(false);
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    // Start the next listening session without requiring another tap.
-    window.setTimeout(() => {
+
+    // Keep the already-approved microphone stream alive. iPhone Safari can
+    // reject a second getUserMedia call when it is not caused by a tap.
+    const resume = () => {
       if (!autoResumeRef.current) return;
+      if (serverBusyRef.current) {
+        window.setTimeout(resume, 200);
+        return;
+      }
       autoResumeRef.current = false;
-      void startListening();
-    }, 650);
+      shouldListenRef.current = true;
+      const apiUrl = getVoiceApiUrl();
+      if (apiUrl && streamRef.current) {
+        startServerRecorder(streamRef.current, apiUrl);
+      } else {
+        void startListening();
+      }
+    };
+    window.setTimeout(resume, 650);
   };
 
   const startServerRecorder = (stream: MediaStream, apiUrl: string) => {
