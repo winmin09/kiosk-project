@@ -49,7 +49,8 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const shouldListenRef = useRef(false);
   const serverBusyRef = useRef(false);
   const autoResumeRef = useRef(false);
-  const [resumeSignal, setResumeSignal] = useState(0);
+  const latestPromptRef = useRef(prompt);
+  latestPromptRef.current = prompt;
 
   const speak = (text: string) => {
     if (!('speechSynthesis' in window)) return;
@@ -75,6 +76,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
 
   const stopListening = () => {
     shouldListenRef.current = false;
+    autoResumeRef.current = false;
     recognitionRef.current?.stop();
     recognitionRef.current = null;
     recorderRef.current?.stop();
@@ -89,12 +91,17 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const finishVoiceCommand = () => {
     shouldListenRef.current = false;
     autoResumeRef.current = true;
-    setResumeSignal((value) => value + 1);
     recorderRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     setIsListening(false);
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    // Start the next listening session without requiring another tap.
+    window.setTimeout(() => {
+      if (!autoResumeRef.current) return;
+      autoResumeRef.current = false;
+      void startListening();
+    }, 650);
   };
 
   const startServerRecorder = (stream: MediaStream, apiUrl: string) => {
@@ -242,7 +249,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     if (apiUrl && 'speechSynthesis' in window) {
       setIsListening(true);
       setMessage('안내를 시작합니다. 안내가 끝나면 말씀해 주세요.');
-      const utterance = new SpeechSynthesisUtterance(prompt);
+      const utterance = new SpeechSynthesisUtterance(latestPromptRef.current);
       utterance.lang = 'ko-KR';
       utterance.rate = 0.82;
       utterance.volume = 1;
@@ -291,17 +298,8 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       return;
     }
 
-    startBrowserRecognition(prompt);
+    startBrowserRecognition(latestPromptRef.current);
   };
-
-  useEffect(() => {
-    if (!autoResumeRef.current) return;
-    autoResumeRef.current = false;
-    const timer = window.setTimeout(() => {
-      if (!shouldListenRef.current) void startListening();
-    }, 450);
-    return () => window.clearTimeout(timer);
-  }, [resumeSignal, prompt]);
 
   useEffect(() => () => stopListening(), []);
 
