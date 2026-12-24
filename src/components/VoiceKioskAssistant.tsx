@@ -196,7 +196,39 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const startListening = async () => {
     stopListening();
     shouldListenRef.current = true;
+    const apiUrl = getVoiceApiUrl();
+
+    // iPhone Safari may block speech synthesis if it is started only after
+    // an awaited getUserMedia call. Start the guide immediately from the tap,
+    // then request the microphone when the guide finishes.
+    if (apiUrl && 'speechSynthesis' in window) {
+      setIsListening(true);
+      setMessage('안내를 시작합니다. 안내가 끝나면 말씀해 주세요.');
+      const utterance = new SpeechSynthesisUtterance(prompt);
+      utterance.lang = 'ko-KR';
+      utterance.rate = 0.82;
+      utterance.volume = 1;
+      let guideFinished = false;
+      const requestMicrophone = () => {
+        if (guideFinished || !shouldListenRef.current) return;
+        guideFinished = true;
+        void requestMicrophoneAndStart(apiUrl);
+      };
+      utterance.onend = requestMicrophone;
+      utterance.onerror = requestMicrophone;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+      window.setTimeout(requestMicrophone, 10000);
+      return;
+    }
+
     setMessage('마이크 사용 권한을 확인하고 있습니다. 허용을 눌러 주세요.');
+
+    await requestMicrophoneAndStart(apiUrl);
+  };
+
+  const requestMicrophoneAndStart = async (apiUrl: string) => {
+    if (!shouldListenRef.current) return;
 
     let stream: MediaStream;
     try {
@@ -211,22 +243,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       return;
     }
 
-    const apiUrl = getVoiceApiUrl();
     if (apiUrl) {
       setIsListening(true);
       setMessage('음성 서버를 준비하고 있습니다. 안내가 끝나면 말씀해 주세요.');
-      const startCapture = () => startServerRecorder(stream, apiUrl);
-      if ('speechSynthesis' in window) {
-        const utterance = new SpeechSynthesisUtterance(prompt);
-        utterance.lang = 'ko-KR';
-        utterance.rate = 0.82;
-        utterance.onend = startCapture;
-        utterance.onerror = startCapture;
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(utterance);
-      } else {
-        startCapture();
-      }
+      startServerRecorder(stream, apiUrl);
       return;
     }
 
