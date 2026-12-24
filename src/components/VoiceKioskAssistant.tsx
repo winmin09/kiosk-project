@@ -127,13 +127,14 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
     setStatus('마이크 준비 중');
     setLiveTranscript('');
     setMessage('마이크 권한을 확인하고 있습니다.');
+    // Safari requires SpeechRecognition to start directly from the tap.
+    startLiveTranscription();
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       streamRef.current = stream;
-      startLiveTranscription();
       startRecorder(stream);
     } catch (error) {
       console.error('microphone error', error);
