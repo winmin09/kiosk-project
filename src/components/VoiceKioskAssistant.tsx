@@ -119,13 +119,20 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     };
 
     recognition.onerror = (event) => {
-      shouldRestartRef.current = false;
-      setIsListening(false);
-      const errorMessage = event.error === 'not-allowed'
-        ? '마이크 권한이 필요합니다. 브라우저 설정에서 마이크를 허용해 주세요.'
-        : '잘 듣지 못했어요. 버튼을 누르고 다시 말씀해 주세요.';
-      setMessage(errorMessage);
-      speak(errorMessage);
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        shouldRestartRef.current = false;
+        setIsListening(false);
+        const errorMessage = '마이크 권한이 필요합니다. 브라우저 설정에서 마이크를 허용해 주세요.';
+        setMessage(errorMessage);
+        speak(errorMessage);
+        return;
+      }
+
+      // no-speech, aborted, network 오류는 주변 소음이나 모바일 브라우저의
+      // 일시적인 인식 종료일 수 있으므로 onend에서 자동으로 다시 시작합니다.
+      if (shouldRestartRef.current) {
+        setMessage('잘 듣지 못했어요. 다시 듣고 있습니다. 천천히 말씀해 주세요.');
+      }
     };
 
     recognition.onend = () => {
