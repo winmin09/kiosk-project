@@ -289,6 +289,8 @@ export default function App() {
 
   // Direct addition to cart (for Desserts, which skip options modal)
   const addToCartDirectly = (item: MenuItem, temp: 'ICE' | 'HOT' | null, opts: SelectedOptions, e: React.MouseEvent) => {
+    setSelectedOptionItem(null);
+    setPendingVoiceOptions(null);
     const cartItemId = `${item.id}-${temp || 'NONE'}-${opts.shot ? 'shot' : 'no'}-${opts.syrup ? 'syrup' : 'no'}`;
     
     // Add or increment
