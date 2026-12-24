@@ -1,0 +1,159 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Mic, MicOff, Volume2 } from 'lucide-react';
+
+declare global {
+  interface Window {
+    SpeechRecognition?: new () => SpeechRecognition;
+    webkitSpeechRecognition?: new () => SpeechRecognition;
+  }
+
+  interface SpeechRecognition extends EventTarget {
+    lang: string;
+    interimResults: boolean;
+    continuous: boolean;
+    start: () => void;
+    stop: () => void;
+    onresult: ((event: SpeechRecognitionEvent) => void) | null;
+    onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+    onend: (() => void) | null;
+  }
+
+  interface SpeechRecognitionEvent extends Event {
+    resultIndex: number;
+    results: SpeechRecognitionResultList;
+  }
+
+  interface SpeechRecognitionErrorEvent extends Event {
+    error: string;
+  }
+}
+
+interface Props {
+  prompt: string;
+  onCommand: (transcript: string) => void;
+}
+
+export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
+  const [isListening, setIsListening] = useState(false);
+  const [message, setMessage] = useState('버튼을 누르면 음성으로 안내해 드립니다.');
+  const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const shouldRestartRef = useRef(false);
+
+  const speak = (text: string) => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'ko-KR';
+      utterance.rate = 0.95;
+      window.speechSynthesis.speak(utterance);
+    }
+  };
+
+  const stopListening = () => {
+    shouldRestartRef.current = false;
+    recognitionRef.current?.stop();
+    setIsListening(false);
+  };
+
+  const startListening = () => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) {
+      setMessage('이 브라우저는 음성인식을 지원하지 않습니다. 크롬 브라우저를 사용해 주세요.');
+      speak('현재 브라우저에서는 음성인식을 사용할 수 없습니다. 크롬 브라우저를 사용해 주세요.');
+      return;
+    }
+
+    stopListening();
+    const recognition = new Recognition();
+    recognition.lang = 'ko-KR';
+    recognition.interimResults = false;
+    // 한 번의 명령 이후에도 계속 듣도록 설정합니다.
+    recognition.continuous = true;
+    recognitionRef.current = recognition;
+    shouldRestartRef.current = true;
+    setIsListening(true);
+    setMessage('듣고 있습니다. 원하시는 메뉴나 기능을 말씀해 주세요.');
+    speak(prompt);
+
+    recognition.onresult = (event) => {
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        if (!result.isFinal) continue;
+
+        const alternative = result[0];
+        const transcript = alternative.transcript.trim();
+        const confidence = alternative.confidence ?? 1;
+
+        // 짧은 숨소리·기계음·주변 대화처럼 보이는 결과는 명령으로 처리하지 않습니다.
+        if (transcript.length < 2 || confidence < 0.42) continue;
+
+        setMessage(`“${transcript}”라고 들었습니다.`);
+        onCommand(transcript);
+      }
+    };
+
+    recognition.onerror = (event) => {
+      shouldRestartRef.current = false;
+      setIsListening(false);
+      const errorMessage = event.error === 'not-allowed'
+        ? '마이크 권한이 필요합니다. 브라우저 설정에서 마이크를 허용해 주세요.'
+        : '잘 듣지 못했어요. 버튼을 누르고 다시 말씀해 주세요.';
+      setMessage(errorMessage);
+      speak(errorMessage);
+    };
+
+    recognition.onend = () => {
+      if (!shouldRestartRef.current) {
+        setIsListening(false);
+        return;
+      }
+
+      // Chrome 계열 브라우저는 연속 청취 중에도 일정 시간 뒤 인식을 종료할 수 있어
+      // 짧은 간격으로 자동 재시작합니다.
+      window.setTimeout(() => {
+        if (!shouldRestartRef.current) return;
+        try {
+          recognition.start();
+          setIsListening(true);
+        } catch {
+          // 이미 시작된 경우에는 다음 onend에서 다시 시도하지 않습니다.
+        }
+      }, 250);
+    };
+
+    // 음성 안내가 끝난 뒤 인식을 시작해 안내 음성이 명령으로 들어가지 않게 합니다.
+    if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
+      window.speechSynthesis.addEventListener('end', () => recognition.start(), { once: true });
+    } else {
+      recognition.start();
+    }
+  };
+
+  useEffect(() => () => {
+    shouldRestartRef.current = false;
+    recognitionRef.current?.stop();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  }, []);
+
+  return (
+    <section className="w-full bg-[#EAF4FF] border-2 border-[#4A90E2] rounded-2xl p-3 shadow-sm" aria-label="음성 안내 및 음성인식">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={isListening ? stopListening : startListening}
+          className={`min-w-[76px] min-h-[64px] px-3 rounded-xl text-white font-black text-xs flex flex-col items-center justify-center gap-1 shadow-md transition-all cursor-pointer ${isListening ? 'bg-rose-500 animate-pulse' : 'bg-[#357ABD] hover:bg-[#2866A8]'}`}
+          aria-label={isListening ? '음성인식 중지' : '음성인식 시작'}
+        >
+          {isListening ? <MicOff size={25} /> : <Mic size={25} />}
+          <span>{isListening ? '듣는 중' : '음성 시작'}</span>
+        </button>
+        <div className="min-w-0 flex-1 text-left">
+          <div className="flex items-center gap-1 text-[#245B94] text-xs font-black mb-1">
+            <Volume2 size={15} /> 음성으로 주문하기
+          </div>
+          <p className="text-sm text-slate-700 font-bold leading-snug" aria-live="polite">{message}</p>
+        </div>
+      </div>
+    </section>
+  );
+}

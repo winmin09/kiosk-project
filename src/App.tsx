@@ -29,6 +29,7 @@ import { playSound, setMuteState, getMuteState } from './utils/audio';
 import OptionsModal from './components/OptionsModal';
 import KioskTooltip from './components/KioskTooltip';
 import MissionBoard from './components/MissionBoard';
+import VoiceKioskAssistant from './components/VoiceKioskAssistant';
 
 interface FloatingText {
   id: string;
@@ -219,7 +220,7 @@ export default function App() {
   };
 
   // Step 1: Select Dining Type
-  const handleSelectDining = (type: 'EAT_IN' | 'TAKE_OUT', e: React.MouseEvent) => {
+  const handleSelectDining = (type: 'EAT_IN' | 'TAKE_OUT', e?: React.MouseEvent) => {
     playSound('click');
     setDiningType(type);
     
@@ -237,7 +238,7 @@ export default function App() {
       if (isCorrect && gameMode === 'GAME') {
         // Trigger points
         if (!completedSteps[0]) {
-          triggerScoreBurst('+10', e.clientX, e.clientY);
+          triggerScoreBurst('+10', e?.clientX, e?.clientY);
           playSound('success');
         }
       }
@@ -250,7 +251,7 @@ export default function App() {
   };
 
   // Step 2: Click Menu Item Card
-  const handleSelectMenuItem = (item: MenuItem, e: React.MouseEvent) => {
+  const handleSelectMenuItem = (item: MenuItem, e?: React.MouseEvent) => {
     playSound('click');
     
     if (currentMission) {
@@ -263,7 +264,7 @@ export default function App() {
         setCompletedSteps(nextSteps);
         
         if (gameMode === 'GAME' && !completedSteps[1]) {
-          triggerScoreBurst('+10', e.clientX, e.clientY);
+          triggerScoreBurst('+10', e?.clientX, e?.clientY);
           playSound('success');
         }
       }
@@ -565,6 +566,87 @@ export default function App() {
     setPaymentCompleted(false);
   };
 
+  // 음성인식 명령 처리: 시각장애 사용자가 화면을 보지 않고도 주요 단계로 이동할 수 있도록
+  // 기존 버튼 핸들러를 그대로 호출합니다.
+  const handleVoiceCommand = (rawTranscript: string) => {
+    const transcript = rawTranscript.toLowerCase().replace(/[.,!?]/g, '');
+    const has = (...words: string[]) => words.some((word) => transcript.includes(word));
+    const wants = (word: string) => has(word) && !has(`${word} 없이`, `${word} 빼고`, `${word} 안`, `안 ${word}`);
+
+    if (selectedOptionItem) {
+      const selectedTemperature: 'ICE' | 'HOT' | null = selectedOptionItem.allowedTemperatures.length === 0
+        ? null
+        : has('핫', '따뜻')
+          ? 'HOT'
+          : 'ICE';
+      const selectedOptions: SelectedOptions = {
+        shot: selectedOptionItem.allowedOptions.includes('shot') && wants('샷'),
+        syrup: selectedOptionItem.allowedOptions.includes('syrup') && wants('시럽'),
+      };
+
+      handleConfirmOptions(selectedTemperature, selectedOptions);
+      return;
+    }
+
+    if (showMembershipPopup) {
+      if (has('적립 안', '적립하지 않', '취소', '아니')) {
+        handleMembershipChoice(false);
+      } else if (has('적립', '포인트')) {
+        handleMembershipChoice(true);
+      }
+      return;
+    }
+
+    if (has('처음', '뒤로', '홈', '메인')) {
+      setKioskStep(1);
+      return;
+    }
+
+    if (kioskStep === 1) {
+      if (has('포장', '가져갈', '테이크아웃')) handleSelectDining('TAKE_OUT');
+      else if (has('매장', '먹고', '여기서')) handleSelectDining('EAT_IN');
+      return;
+    }
+
+    if (kioskStep === 2) {
+      const matchedItem = MENU_ITEMS.find((item) => has(item.name));
+      if (matchedItem) {
+        handleSelectMenuItem(matchedItem);
+        return;
+      }
+      if (has('커피', '카페')) {
+        setSelectedCategory('coffee');
+        return;
+      }
+      if (has('에이드', '티', '차')) {
+        setSelectedCategory('ade_tea');
+        return;
+      }
+      if (has('디저트', '케이크', '크로플')) {
+        setSelectedCategory('dessert');
+      }
+      return;
+    }
+
+    if (kioskStep === 4) {
+      if (has('현금', '지폐')) handleSelectPaymentMethod('CASH');
+      else if (has('카드')) handleSelectPaymentMethod('CARD');
+      else if (has('포인트', '바코드')) handleSelectPaymentMethod('POINT');
+    }
+  };
+
+  const voicePrompt = selectedOptionItem
+    ? `${selectedOptionItem.name} 옵션을 선택해 주세요. ${selectedOptionItem.allowedTemperatures.includes('ICE') ? '아이스' : ''}${selectedOptionItem.allowedTemperatures.includes('ICE') && selectedOptionItem.allowedTemperatures.includes('HOT') ? ' 또는 ' : ''}${selectedOptionItem.allowedTemperatures.includes('HOT') ? '핫' : ''}${selectedOptionItem.allowedOptions.includes('shot') ? ', 샷 추가' : ''}${selectedOptionItem.allowedOptions.includes('syrup') ? ', 시럽 추가' : ''} 중 원하는 옵션을 말씀해 주세요. 말씀하지 않은 추가 옵션은 선택하지 않습니다.`
+    : showMembershipPopup
+    ? '멤버십 포인트를 적립하시겠습니까? 휴대폰 번호로 적립하려면 적립, 건너뛰려면 적립 안함이라고 말씀해 주세요.'
+    : kioskStep === 1
+      ? '주문 방식을 선택해 주세요. 매장에서 먹고 가기는 매장, 가져가실 때는 포장이라고 말씀해 주세요.'
+      : kioskStep === 2
+        ? '현재 메뉴를 안내해 드립니다. 아메리카노, 카페라떼, 바닐라라떼, 레몬에이드, 복숭아 아이스티, 초코 조각케이크, 플레인 크로플이 있습니다. 원하는 메뉴 이름이나 커피, 에이드와 티, 디저트 중 하나를 말씀해 주세요.'
+        : kioskStep === 4
+          ? '결제수단을 선택해 주세요. 현금 결제, 카드 결제, 포인트 결제 중 하나를 말씀해 주세요.'
+          : '무엇을 도와드릴까요? 음성 시작 버튼을 누르면 현재 화면의 선택지를 안내해 드립니다.';
+
   // Step 5: Cash insertion simulation
   const handleInsertCash = () => {
     if (isPaymentLoading || paymentCompleted) return;
@@ -842,6 +924,12 @@ export default function App() {
               
               {/* Kiosk Screen content area */}
               <div className="bg-white min-h-[500px] flex flex-col relative">
+                <div className="px-4 pt-4">
+                  <VoiceKioskAssistant
+                    prompt={voicePrompt}
+                    onCommand={handleVoiceCommand}
+                  />
+                </div>
                 
                 {/* KIOSK STEP 1: DINING SELECT SCREEN */}
                 {kioskStep === 1 && (
