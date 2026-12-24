@@ -274,9 +274,10 @@ export default function App() {
       }
     }
 
-    // Check if Dessert (No options pop-up)
-    if (item.category === 'dessert') {
-      // Immediately add to cart (since no temperature or options)
+    // Items without temperature or add-on options go straight to the cart.
+    // This applies to every category, not only desserts.
+    const hasSelectableOptions = item.allowedTemperatures.length > 0 || item.allowedOptions.length > 0;
+    if (!hasSelectableOptions) {
       const options: SelectedOptions = { shot: false, syrup: false };
       addToCartDirectly(item, null, options, e);
     } else {
