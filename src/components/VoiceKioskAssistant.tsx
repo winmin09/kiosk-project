@@ -30,6 +30,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     utterance.lang = 'ko-KR';
     utterance.rate = 0.85;
     utterance.volume = 1;
+    const voices = window.speechSynthesis.getVoices();
+    const minjun = voices.find((voice) => /민준|minjun/i.test(voice.name));
+    const koreanVoice = voices.find((voice) => voice.lang.toLowerCase().startsWith('ko'));
+    if (minjun || koreanVoice) utterance.voice = minjun || koreanVoice || null;
     window.speechSynthesis.resume();
     window.speechSynthesis.speak(utterance);
   };

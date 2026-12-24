@@ -9,12 +9,38 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
 
 app.use(express.static(path.join(root, 'dist')));
-app.get('/health', (_req, res) => res.json({ ok: true, service: 'kiosk-voice-server' }));
+app.get('/health', (_req, res) => res.json({ ok: true, service: 'kiosk-voice-server', transcription: process.env.DEEPGRAM_API_KEY ? 'deepgram' : 'groq' }));
 
 app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
   try {
-    if (!process.env.GROQ_API_KEY) return res.status(500).json({ error: '서버에 GROQ_API_KEY가 설정되지 않았습니다.' });
     if (!req.file) return res.status(400).json({ error: '음성 파일이 없습니다.' });
+
+    if (process.env.DEEPGRAM_API_KEY) {
+      const params = new URLSearchParams({
+        model: 'nova-3',
+        language: 'ko',
+        smart_format: 'true',
+        punctuate: 'true',
+      });
+      const response = await fetch(`https://api.deepgram.com/v1/listen?${params}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Token ${process.env.DEEPGRAM_API_KEY}`,
+          'Content-Type': req.file.mimetype || 'audio/webm',
+        },
+        body: req.file.buffer,
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        return res.status(response.status).json({ error: result?.err_msg || result?.message || 'Deepgram 음성 변환 실패' });
+      }
+      const text = result?.results?.channels?.[0]?.alternatives?.[0]?.transcript || '';
+      return res.json({ text, provider: 'deepgram' });
+    }
+
+    if (!process.env.GROQ_API_KEY) {
+      return res.status(500).json({ error: 'DEEPGRAM_API_KEY 또는 GROQ_API_KEY가 설정되지 않았습니다.' });
+    }
 
     const form = new FormData();
     form.append('file', new Blob([req.file.buffer], { type: req.file.mimetype || 'audio/webm' }), req.file.originalname || 'kiosk-voice.webm');
@@ -30,23 +56,8 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
       body: form,
     });
     const result = await response.json();
-    const rateLimit = {
-      retryAfter: response.headers.get('retry-after'),
-      limitRequests: response.headers.get('x-ratelimit-limit-requests'),
-      remainingRequests: response.headers.get('x-ratelimit-remaining-requests'),
-      resetRequests: response.headers.get('x-ratelimit-reset-requests'),
-      limitAudio: response.headers.get('x-ratelimit-limit-audio'),
-      remainingAudio: response.headers.get('x-ratelimit-remaining-audio'),
-      resetAudio: response.headers.get('x-ratelimit-reset-audio'),
-    };
-    res.set('x-groq-rate-limit', JSON.stringify(rateLimit));
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: result?.error?.message || '음성 변환에 실패했습니다.',
-        rateLimit,
-      });
-    }
-    res.json({ text: result.text || '', rateLimit });
+    if (!response.ok) return res.status(response.status).json({ error: result?.error?.message || 'Groq 음성 변환 실패' });
+    res.json({ text: result.text || '', provider: 'groq' });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: '음성 서버 처리 중 오류가 발생했습니다.' });

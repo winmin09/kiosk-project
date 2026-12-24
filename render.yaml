@@ -6,6 +6,8 @@ services:
     buildCommand: npm install && npm run build
     startCommand: npm start
     envVars:
+      - key: DEEPGRAM_API_KEY
+        sync: false
       - key: GROQ_API_KEY
         sync: false
       - key: VITE_VOICE_API_URL
