@@ -12,8 +12,10 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
   const [isListening, setIsListening] = useState(false);
   const [status, setStatus] = useState('대기 중');
   const [message, setMessage] = useState('음성 시작을 누르면 바로 듣습니다.');
+  const [liveTranscript, setLiveTranscript] = useState('');
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const liveRecognitionRef = useRef<any>(null);
   const listeningRef = useRef(false);
   const busyRef = useRef(false);
   const onCommandRef = useRef(onCommand);
@@ -23,10 +25,40 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
     listeningRef.current = false;
     setIsListening(false);
     setStatus('대기 중');
+    liveRecognitionRef.current?.abort();
+    liveRecognitionRef.current = null;
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
     recorderRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+  };
+
+  const startLiveTranscription = () => {
+    const recognitionConstructor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!recognitionConstructor) {
+      setLiveTranscript('이 브라우저는 실시간 전사를 지원하지 않습니다. 서버 전사를 기다리는 중입니다.');
+      return;
+    }
+
+    const recognition = new recognitionConstructor();
+    recognition.lang = 'ko-KR';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    liveRecognitionRef.current = recognition;
+    recognition.onresult = (event: any) => {
+      let text = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        text += event.results[i][0].transcript;
+      }
+      if (text.trim()) setLiveTranscript(text.trim());
+    };
+    recognition.onerror = () => undefined;
+    recognition.onend = () => {
+      if (listeningRef.current && liveRecognitionRef.current === recognition) {
+        try { recognition.start(); } catch { /* already starting */ }
+      }
+    };
+    try { recognition.start(); } catch { /* browser may already be starting */ }
   };
 
   const startRecorder = (stream: MediaStream) => {
@@ -93,6 +125,7 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
     listeningRef.current = true;
     setIsListening(true);
     setStatus('마이크 준비 중');
+    setLiveTranscript('');
     setMessage('마이크 권한을 확인하고 있습니다.');
 
     try {
@@ -100,6 +133,7 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       streamRef.current = stream;
+      startLiveTranscription();
       startRecorder(stream);
     } catch (error) {
       console.error('microphone error', error);
@@ -127,6 +161,9 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
         <div className="min-w-0 flex-1 text-left">
           <p className="text-xs font-black text-[#245B94]" aria-live="polite">현재 상태: {status}</p>
           <p className="text-sm text-slate-700 font-bold leading-snug" aria-live="polite">{message}</p>
+          <p className="mt-1 text-xs text-blue-800 font-bold leading-snug" aria-live="polite">
+            실시간 전사: {liveTranscript || '말씀을 기다리는 중...'}
+          </p>
         </div>
       </div>
     </section>
