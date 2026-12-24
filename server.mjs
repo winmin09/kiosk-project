@@ -71,13 +71,9 @@ streamingServer.on('connection', (client, request) => {
     return;
   }
 
-  const requestUrl = new URL(request.url || '/', 'http://localhost');
-  const isMp4 = requestUrl.searchParams.get('format') === 'mp4';
   const params = new URLSearchParams({
     model: 'nova-3',
     language: 'ko',
-    encoding: isMp4 ? 'aac' : 'opus',
-    sample_rate: isMp4 ? '44100' : '48000',
     channels: '1',
     interim_results: 'true',
     smart_format: 'true',
@@ -94,7 +90,14 @@ streamingServer.on('connection', (client, request) => {
   });
   deepgram.on('error', (error) => {
     console.error('Deepgram websocket error', error);
-    if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: 'error', message: 'Deepgram WebSocket 오류' }));
+    if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: 'error', message: error.message || 'Deepgram WebSocket 오류' }));
+  });
+  deepgram.on('unexpected-response', (_request, response) => {
+    let body = '';
+    response.on('data', (chunk) => { body += chunk.toString(); });
+    response.on('end', () => {
+      if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: 'error', message: `Deepgram ${response.statusCode}: ${body}` }));
+    });
   });
   deepgram.on('close', () => {
     if (client.readyState === WebSocket.OPEN) client.close();
