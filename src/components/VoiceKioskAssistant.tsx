@@ -98,6 +98,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     recorderRef.current = recorder;
     setIsListening(true);
     setStatus('녹음 중');
+    setLiveTranscript('');
     setMessage('듣고 있습니다. 말씀해 주세요.');
 
     recorder.ondataavailable = (event) => {
@@ -126,10 +127,12 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
 
         const transcript = String(result.text || '').trim();
         if (transcript.length < 2) {
+          setLiveTranscript('');
           setStatus('다시 듣는 중');
           setMessage('잘 듣지 못했습니다. 다시 듣습니다.');
         } else if (!commandSentRef.current) {
           commandSentRef.current = true;
+          setLiveTranscript(transcript);
           setStatus('인식 완료');
           setMessage(`“${transcript}”라고 들었습니다.`);
           onCommandRef.current(transcript);
