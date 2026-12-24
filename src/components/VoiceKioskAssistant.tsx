@@ -50,7 +50,9 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const serverBusyRef = useRef(false);
   const autoResumeRef = useRef(false);
   const latestPromptRef = useRef(prompt);
+  const latestOnCommandRef = useRef(onCommand);
   latestPromptRef.current = prompt;
+  latestOnCommandRef.current = onCommand;
 
   const speak = (text: string) => {
     if (!('speechSynthesis' in window)) return;
@@ -107,7 +109,31 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       shouldListenRef.current = true;
       const apiUrl = getVoiceApiUrl();
       if (apiUrl && streamRef.current) {
-        startServerRecorder(streamRef.current, apiUrl);
+        const stream = streamRef.current;
+        setIsListening(true);
+        setMessage('다음 화면 안내를 시작합니다. 안내가 끝나면 말씀해 주세요.');
+        let started = false;
+        const beginRecording = () => {
+          if (started || !shouldListenRef.current) return;
+          started = true;
+          startServerRecorder(stream, apiUrl);
+        };
+        if ('speechSynthesis' in window) {
+          const utterance = new SpeechSynthesisUtterance(latestPromptRef.current);
+          utterance.lang = 'ko-KR';
+          utterance.rate = 0.82;
+          utterance.volume = 1;
+          utterance.onend = beginRecording;
+          utterance.onerror = beginRecording;
+          window.speechSynthesis.cancel();
+          window.setTimeout(() => {
+            window.speechSynthesis.resume();
+            window.speechSynthesis.speak(utterance);
+          }, 80);
+          window.setTimeout(beginRecording, 10000);
+        } else {
+          beginRecording();
+        }
       } else {
         void startListening();
       }
@@ -145,10 +171,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         if (transcript.length >= 2) {
           setMessage(`“${transcript}”라고 들었습니다.`);
           if (isReplayRequest(transcript)) {
-            speak(prompt);
+            speak(latestPromptRef.current);
           } else {
             finishVoiceCommand();
-            onCommand(transcript);
+            latestOnCommandRef.current(transcript);
           }
         } else {
           setMessage('잘 듣지 못했어요. 다시 듣고 있습니다.');
@@ -197,7 +223,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
           speak(promptText);
         } else {
           finishVoiceCommand();
-          onCommand(transcript);
+          latestOnCommandRef.current(transcript);
         }
       }
     };
