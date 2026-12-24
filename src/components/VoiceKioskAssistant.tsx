@@ -57,7 +57,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     setIsListening(false);
   };
 
-  const startListening = () => {
+  const startListening = async () => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
       setMessage('이 브라우저는 음성인식을 지원하지 않습니다. 크롬 브라우저를 사용해 주세요.');
@@ -66,6 +66,22 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     }
 
     stopListening();
+
+    // 음성인식 API가 권한 요청을 생략하는 브라우저가 있어, 버튼 클릭 직후
+    // getUserMedia로 마이크 권한을 먼저 명시적으로 요청합니다.
+    if (navigator.mediaDevices?.getUserMedia) {
+      setMessage('마이크 사용 권한을 확인하고 있습니다. 허용을 눌러 주세요.');
+      try {
+        const microphoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        microphoneStream.getTracks().forEach((track) => track.stop());
+      } catch {
+        const permissionMessage = '마이크 사용을 허용해 주세요. 브라우저 주소창의 자물쇠 아이콘에서 마이크 권한을 변경할 수 있습니다.';
+        setMessage(permissionMessage);
+        speak(permissionMessage);
+        return;
+      }
+    }
+
     const recognition = new Recognition();
     recognition.lang = 'ko-KR';
     recognition.interimResults = false;
