@@ -645,7 +645,8 @@ export default function App() {
       if (has('적립 안', '적립하지 않', '취소', '아니')) {
         handleMembershipChoice(false);
       } else if (has('적립', '포인트')) {
-        handleMembershipChoice(true);
+        setMembershipPhone('010');
+        setShowKeypad(true);
       }
       return;
     }
@@ -724,6 +725,12 @@ export default function App() {
         ? `현재 화면의 음식은 ${visibleVoiceMenuNames}입니다. 다른 카테고리에는 커피, 에이드와 티, 디저트가 있습니다. 메뉴 이름이나 카테고리 이름을 말씀해 주세요. 다시 듣고 싶으면 다시 말해줘라고 말씀해 주세요.`
         : kioskStep === 4
           ? '결제수단은 현금, 카드, 포인트입니다. 원하는 결제수단을 말씀해 주세요.'
+          : kioskStep === 5
+            ? selectedPaymentMethod === 'CARD'
+              ? '카드 결제입니다. 화면의 카드 투입 안내 영역을 터치해주세요.'
+              : selectedPaymentMethod === 'CASH'
+                ? '현금 결제입니다. 화면의 현금 투입 안내 영역을 터치해주세요.'
+                : '포인트 결제입니다. 화면의 바코드 안내 영역을 터치해주세요.'
           : '무엇을 도와드릴까요? 음성 시작 버튼을 누르면 현재 화면의 선택지를 안내해 드립니다.';
 
   // Step 5: Cash insertion simulation
