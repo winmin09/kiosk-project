@@ -276,7 +276,8 @@ export default function App() {
 
     // Items without temperature or add-on options go straight to the cart.
     // This applies to every category, not only desserts.
-    const hasSelectableOptions = item.allowedTemperatures.length > 0 || item.allowedOptions.length > 0;
+    const hasSelectableOptions = item.category !== 'ade_tea'
+      && (item.allowedTemperatures.length > 0 || item.allowedOptions.length > 0);
     if (!hasSelectableOptions) {
       const options: SelectedOptions = { shot: false, syrup: false };
       addToCartDirectly(item, null, options, e);
@@ -674,7 +675,7 @@ export default function App() {
       const matchedItem = MENU_ITEMS.find((item) => has(item.name));
       if (matchedItem) {
         const requestedOptions = has('아이스', '핫', '따뜻', '샷', '시럽');
-        if (requestedOptions && matchedItem.category !== 'dessert') {
+        if (requestedOptions && matchedItem.category !== 'dessert' && matchedItem.category !== 'ade_tea') {
           const temp: 'ICE' | 'HOT' = has('핫', '따뜻') ? 'HOT' : 'ICE';
           const opts: SelectedOptions = {
             shot: matchedItem.allowedOptions.includes('shot') && wants('샷'),

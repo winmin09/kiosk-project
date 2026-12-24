@@ -13,6 +13,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const [status, setStatus] = useState('대기 중');
   const [message, setMessage] = useState('음성 시작을 누르면 바로 듣습니다.');
   const [liveTranscript, setLiveTranscript] = useState('');
+  const [commandVersion, setCommandVersion] = useState(0);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const liveRecognitionRef = useRef<any>(null);
@@ -142,6 +143,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
           setStatus('인식 완료');
           setMessage(`“${transcript}”라고 들었습니다.`);
           onCommandRef.current(transcript);
+          setCommandVersion((version) => version + 1);
           liveRecognitionRef.current?.abort();
           liveRecognitionRef.current = null;
         }
@@ -224,7 +226,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         startRecorder(stream);
       }
     }, guideDelay);
-  }, [prompt]);
+  }, [prompt, commandVersion]);
 
   useEffect(() => () => stopListening(), []);
 
