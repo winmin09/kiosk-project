@@ -8,7 +8,7 @@ interface Props {
 
 const getVoiceApiUrl = () => (import.meta.env.VITE_VOICE_API_URL as string | undefined) || '/api/transcribe';
 
-export default function VoiceKioskAssistant({ onCommand }: Props) {
+export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const [isListening, setIsListening] = useState(false);
   const [status, setStatus] = useState('대기 중');
   const [message, setMessage] = useState('음성 시작을 누르면 바로 듣습니다.');
@@ -21,6 +21,17 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
   const onCommandRef = useRef(onCommand);
   onCommandRef.current = onCommand;
 
+  const speakPrompt = (text: string) => {
+    if (!('speechSynthesis' in window) || !text) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'ko-KR';
+    utterance.rate = 0.85;
+    utterance.volume = 1;
+    window.speechSynthesis.resume();
+    window.speechSynthesis.speak(utterance);
+  };
+
   const stopListening = () => {
     listeningRef.current = false;
     setIsListening(false);
@@ -31,6 +42,7 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
     recorderRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   };
 
   const startLiveTranscription = () => {
@@ -127,6 +139,7 @@ export default function VoiceKioskAssistant({ onCommand }: Props) {
     setStatus('마이크 준비 중');
     setLiveTranscript('');
     setMessage('마이크 권한을 확인하고 있습니다.');
+    speakPrompt(prompt);
     // Safari requires SpeechRecognition to start directly from the tap.
     startLiveTranscription();
 
