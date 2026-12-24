@@ -72,6 +72,10 @@ export default function App() {
 
   // Option Modal State (Step 3)
   const [selectedOptionItem, setSelectedOptionItem] = useState<MenuItem | null>(null);
+  const [pendingVoiceOptions, setPendingVoiceOptions] = useState<{
+    temp: 'ICE' | 'HOT' | null;
+    opts: SelectedOptions;
+  } | null>(null);
 
   // Payment Simulation (Step 5)
   const [isPaymentLoading, setIsPaymentLoading] = useState<boolean>(false);
@@ -363,6 +367,14 @@ export default function App() {
     setSelectedOptionItem(null);
   };
 
+  // 한 문장 음성 주문에서 메뉴를 고른 직후 옵션까지 자동 확정합니다.
+  useEffect(() => {
+    if (!selectedOptionItem || !pendingVoiceOptions) return;
+    const pending = pendingVoiceOptions;
+    setPendingVoiceOptions(null);
+    handleConfirmOptions(pending.temp, pending.opts);
+  }, [selectedOptionItem, pendingVoiceOptions]);
+
   // Step 4 Cart Qty adjustments
   const handleUpdateQty = (cartId: string, delta: number) => {
     playSound('click');
@@ -644,6 +656,15 @@ export default function App() {
     if (kioskStep === 2) {
       const matchedItem = MENU_ITEMS.find((item) => has(item.name));
       if (matchedItem) {
+        const requestedOptions = has('아이스', '핫', '따뜻', '샷', '시럽');
+        if (requestedOptions && matchedItem.category !== 'dessert') {
+          const temp: 'ICE' | 'HOT' = has('핫', '따뜻') ? 'HOT' : 'ICE';
+          const opts: SelectedOptions = {
+            shot: matchedItem.allowedOptions.includes('shot') && wants('샷'),
+            syrup: matchedItem.allowedOptions.includes('syrup') && wants('시럽'),
+          };
+          setPendingVoiceOptions({ temp, opts });
+        }
         handleSelectMenuItem(matchedItem);
         return;
       }
