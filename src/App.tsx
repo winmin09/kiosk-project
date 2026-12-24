@@ -645,8 +645,16 @@ export default function App() {
       return;
     }
 
-    if (has('처음', '뒤로', '홈', '메인')) {
+    if (has('처음', '홈', '메인')) {
       setKioskStep(1);
+      return;
+    }
+
+    if (has('뒤로', '이전', '돌아가')) {
+      if (kioskStep === 2) setKioskStep(1);
+      else if (kioskStep === 4) setKioskStep(2);
+      else if (kioskStep === 5) setKioskStep(4);
+      else setKioskStep(1);
       return;
     }
 

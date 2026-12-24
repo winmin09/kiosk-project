@@ -84,6 +84,15 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   };
 
+  const finishVoiceCommand = () => {
+    shouldListenRef.current = false;
+    recorderRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setIsListening(false);
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  };
+
   const startServerRecorder = (stream: MediaStream, apiUrl: string) => {
     if (!shouldListenRef.current || serverBusyRef.current) return;
 
@@ -116,6 +125,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
           if (isReplayRequest(transcript)) {
             speak(prompt);
           } else {
+            finishVoiceCommand();
             onCommand(transcript);
           }
         } else {
@@ -164,6 +174,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         if (isReplayRequest(transcript)) {
           speak(promptText);
         } else {
+          finishVoiceCommand();
           onCommand(transcript);
         }
       }
