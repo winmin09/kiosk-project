@@ -143,7 +143,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
           setStatus('인식 완료');
           setMessage(`“${transcript}”라고 들었습니다.`);
           onCommandRef.current(transcript);
-          setCommandVersion((version) => version + 1);
+          // Allow the parent kiosk screen to update before replaying the new prompt.
+          window.setTimeout(() => {
+            if (sessionActiveRef.current) setCommandVersion((version) => version + 1);
+          }, 500);
           liveRecognitionRef.current?.abort();
           liveRecognitionRef.current = null;
         }
