@@ -17,6 +17,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const liveRecognitionRef = useRef<any>(null);
   const listeningRef = useRef(false);
+  const sessionActiveRef = useRef(false);
   const busyRef = useRef(false);
   const commandSentRef = useRef(false);
   const onCommandRef = useRef(onCommand);
@@ -35,6 +36,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
 
   const stopListening = () => {
     listeningRef.current = false;
+    sessionActiveRef.current = false;
     setIsListening(false);
     setStatus('대기 중');
     liveRecognitionRef.current?.abort();
@@ -68,17 +70,6 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         if (event.results[i].isFinal) finalText += part;
       }
       if (text.trim()) setLiveTranscript(text.trim());
-      if (finalText.trim() && !commandSentRef.current) {
-        const command = finalText.trim();
-        commandSentRef.current = true;
-        listeningRef.current = false;
-        setStatus('인식 완료');
-        setMessage(`“${command}”라고 들었습니다.`);
-        onCommandRef.current(command);
-        recognition.stop();
-        if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
-        streamRef.current?.getTracks().forEach((track) => track.stop());
-      }
     };
     recognition.onerror = (event: any) => {
       const error = event?.error || '알 수 없는 오류';
@@ -132,14 +123,11 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
           setMessage('잘 듣지 못했습니다. 다시 듣습니다.');
         } else if (!commandSentRef.current) {
           commandSentRef.current = true;
-          listeningRef.current = false;
           setStatus('인식 완료');
           setMessage(`“${transcript}”라고 들었습니다.`);
           onCommandRef.current(transcript);
           liveRecognitionRef.current?.abort();
           liveRecognitionRef.current = null;
-          streamRef.current?.getTracks().forEach((track) => track.stop());
-          streamRef.current = null;
         }
       } catch (error) {
         console.error('voice transcription error', error);
@@ -158,7 +146,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         }
       } finally {
         busyRef.current = false;
-        if (listeningRef.current && streamRef.current) {
+        if (listeningRef.current && streamRef.current && !commandSentRef.current) {
           window.setTimeout(() => startRecorder(streamRef.current as MediaStream), 3000);
         }
       }
@@ -173,6 +161,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const startListening = async () => {
     stopListening();
     listeningRef.current = true;
+    sessionActiveRef.current = true;
     commandSentRef.current = false;
     setIsListening(true);
     setStatus('마이크 준비 중');
@@ -196,6 +185,23 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       setMessage('마이크 권한을 허용해 주세요.');
     }
   };
+
+  useEffect(() => {
+    if (!sessionActiveRef.current || !commandSentRef.current || !streamRef.current) return;
+
+    commandSentRef.current = false;
+    const stream = streamRef.current;
+    const guideDelay = Math.max(3000, prompt.length * 120 + 500);
+    setStatus('다음 화면 안내 중');
+    setMessage('다음 화면의 선택지를 안내합니다.');
+    speakPrompt(prompt);
+    window.setTimeout(() => {
+      if (sessionActiveRef.current && streamRef.current === stream) {
+        startLiveTranscription();
+        startRecorder(stream);
+      }
+    }, guideDelay);
+  }, [prompt]);
 
   useEffect(() => () => stopListening(), []);
 
