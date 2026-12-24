@@ -18,6 +18,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const liveRecognitionRef = useRef<any>(null);
   const listeningRef = useRef(false);
   const busyRef = useRef(false);
+  const commandSentRef = useRef(false);
   const onCommandRef = useRef(onCommand);
   onCommandRef.current = onCommand;
 
@@ -59,10 +60,24 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     liveRecognitionRef.current = recognition;
     recognition.onresult = (event: any) => {
       let text = '';
+      let finalText = '';
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        text += event.results[i][0].transcript;
+        const part = event.results[i][0].transcript;
+        text += part;
+        if (event.results[i].isFinal) finalText += part;
       }
       if (text.trim()) setLiveTranscript(text.trim());
+      if (finalText.trim() && !commandSentRef.current) {
+        const command = finalText.trim();
+        commandSentRef.current = true;
+        listeningRef.current = false;
+        setStatus('인식 완료');
+        setMessage(`“${command}”라고 들었습니다.`);
+        onCommandRef.current(command);
+        recognition.stop();
+        if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
+        streamRef.current?.getTracks().forEach((track) => track.stop());
+      }
     };
     recognition.onerror = () => undefined;
     recognition.onend = () => {
@@ -109,7 +124,8 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         if (transcript.length < 2) {
           setStatus('다시 듣는 중');
           setMessage('잘 듣지 못했습니다. 다시 듣습니다.');
-        } else {
+        } else if (!commandSentRef.current) {
+          commandSentRef.current = true;
           setStatus('인식 완료');
           setMessage(`“${transcript}”라고 들었습니다.`);
           onCommandRef.current(transcript);
@@ -135,6 +151,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const startListening = async () => {
     stopListening();
     listeningRef.current = true;
+    commandSentRef.current = false;
     setIsListening(true);
     setStatus('마이크 준비 중');
     setLiveTranscript('');
