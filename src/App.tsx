@@ -619,6 +619,7 @@ export default function App() {
       return false;
     };
     const has = (...words: string[]) => words.some(fuzzyIncludes);
+    const exactHas = (...words: string[]) => words.some((word) => transcript.includes(normalizeSpeech(word)));
     const wants = (word: string) => has(word) && !has(`${word} 없이`, `${word} 빼고`, `${word} 안`, `안 ${word}`);
 
     if (selectedOptionItem) {
@@ -645,12 +646,12 @@ export default function App() {
       return;
     }
 
-    if (has('처음', '홈', '메인')) {
+    if (exactHas('처음', '홈', '메인')) {
       setKioskStep(1);
       return;
     }
 
-    if (has('뒤로', '이전', '돌아가')) {
+    if (exactHas('뒤로', '이전', '돌아가')) {
       if (kioskStep === 2) setKioskStep(1);
       else if (kioskStep === 4) setKioskStep(2);
       else if (kioskStep === 5) setKioskStep(4);
