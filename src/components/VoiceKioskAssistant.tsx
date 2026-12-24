@@ -34,104 +34,116 @@ interface Props {
   onCommand: (transcript: string) => void;
 }
 
+const getVoiceApiUrl = () => {
+  const configured = import.meta.env.VITE_VOICE_API_URL as string | undefined;
+  if (configured) return configured;
+  return window.location.hostname.endsWith('vercel.app') ? '/api/transcribe' : '';
+};
+
 export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const [isListening, setIsListening] = useState(false);
   const [message, setMessage] = useState('버튼을 누르면 음성으로 안내해 드립니다.');
   const recognitionRef = useRef<SpeechRecognition | null>(null);
-  const shouldRestartRef = useRef(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const shouldListenRef = useRef(false);
+  const serverBusyRef = useRef(false);
 
   const speak = (text: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'ko-KR';
-      utterance.rate = 0.82;
-      utterance.volume = 1;
-      window.speechSynthesis.speak(utterance);
-    }
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'ko-KR';
+    utterance.rate = 0.82;
+    utterance.volume = 1;
+    window.speechSynthesis.speak(utterance);
   };
 
   const stopListening = () => {
-    shouldRestartRef.current = false;
+    shouldListenRef.current = false;
     recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    recorderRef.current?.stop();
+    recorderRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    serverBusyRef.current = false;
     setIsListening(false);
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   };
 
-  const startListening = async () => {
-    stopListening();
+  const startServerRecorder = (stream: MediaStream, apiUrl: string) => {
+    if (!shouldListenRef.current || serverBusyRef.current) return;
 
-    // 음성인식 API가 권한 요청을 생략하는 브라우저가 있어, 버튼 클릭 직후
-    // getUserMedia로 마이크 권한을 먼저 명시적으로 요청합니다.
-    if (navigator.mediaDevices?.getUserMedia) {
-      setMessage('마이크 사용 권한을 확인하고 있습니다. 허용을 눌러 주세요.');
+    const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm']
+      .find((type) => MediaRecorder.isTypeSupported(type)) || '';
+    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+    recorderRef.current = recorder;
+    setIsListening(true);
+    setMessage('듣고 있습니다. 천천히 말씀해 주세요.');
+
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    };
+
+    recorder.onstop = async () => {
+      if (serverBusyRef.current) return;
+      serverBusyRef.current = true;
       try {
-        const microphoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        microphoneStream.getTracks().forEach((track) => track.stop());
-      } catch {
-        const permissionMessage = '마이크 사용을 허용해 주세요. 브라우저 주소창의 자물쇠 아이콘에서 마이크 권한을 변경할 수 있습니다.';
-        setMessage(permissionMessage);
-        speak(permissionMessage);
-        return;
+        const audioBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        if (audioBlob.size < 1000) return;
+        const formData = new FormData();
+        formData.append('audio', audioBlob, 'kiosk-voice.webm');
+        const response = await fetch(apiUrl, { method: 'POST', body: formData });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || '음성 변환 실패');
+        const transcript = String(result.text || '').trim();
+        if (transcript.length >= 2) {
+          setMessage(`“${transcript}”라고 들었습니다.`);
+          onCommand(transcript);
+        } else {
+          setMessage('잘 듣지 못했어요. 다시 듣고 있습니다.');
+        }
+      } catch (error) {
+        console.error(error);
+        setMessage('음성을 처리하지 못했어요. 다시 듣고 있습니다.');
+      } finally {
+        serverBusyRef.current = false;
+        if (shouldListenRef.current && streamRef.current) {
+          window.setTimeout(() => startServerRecorder(streamRef.current as MediaStream, apiUrl), 250);
+        }
       }
-    }
+    };
 
+    recorder.start();
+    // 한 문장을 충분히 말할 수 있는 길이로 녹음한 뒤 서버로 보냅니다.
+    window.setTimeout(() => {
+      if (recorder.state === 'recording') recorder.stop();
+    }, 7000);
+  };
+
+  const startBrowserRecognition = (promptText: string) => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
-      setMessage('마이크 권한은 허용되었지만 이 브라우저는 음성인식을 지원하지 않습니다. Safari 최신 버전이나 Chrome에서 다시 확인해 주세요.');
-      speak('마이크 권한은 허용되었지만 이 브라우저는 음성인식을 지원하지 않습니다.');
+      setMessage('이 브라우저는 음성인식을 지원하지 않습니다. Vercel 서버 방식으로 배포된 주소에서 사용해 주세요.');
+      speak('이 브라우저는 음성인식을 지원하지 않습니다.');
       return;
     }
 
     const recognition = new Recognition();
     recognition.lang = 'ko-KR';
-    recognition.interimResults = false;
-    // 모바일 브라우저에서 continuous 모드가 불안정할 수 있어 한 문장씩 듣고
-    // onend에서 자동으로 새 세션을 시작합니다. 사용자 입장에서는 계속 듣는 방식입니다.
     recognition.continuous = false;
     recognition.interimResults = true;
     recognitionRef.current = recognition;
-    shouldRestartRef.current = true;
-    setIsListening(true);
-    setMessage('듣고 있습니다. 원하시는 메뉴나 기능을 말씀해 주세요.');
-    const startRecognitionAfterGuide = () => {
-      window.setTimeout(() => {
-        if (!shouldRestartRef.current) return;
-        try {
-          recognition.start();
-        } catch {
-          // 이미 시작된 경우에는 무시합니다.
-        }
-      }, 180);
-    };
-
-    // 안내 음성의 onend에서 바로 인식을 시작해, 음성 안내가 잘리지 않도록 합니다.
-    if ('speechSynthesis' in window) {
-      const utterance = new SpeechSynthesisUtterance(prompt);
-      utterance.lang = 'ko-KR';
-      utterance.rate = 0.82;
-      utterance.volume = 1;
-      utterance.onend = startRecognitionAfterGuide;
-      utterance.onerror = startRecognitionAfterGuide;
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
-    } else {
-      startRecognitionAfterGuide();
-    }
 
     recognition.onresult = (event) => {
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
         const result = event.results[index];
         if (!result.isFinal) continue;
-
-        const alternative = result[0];
-        const transcript = alternative.transcript.trim();
-        const confidence = alternative.confidence ?? 0;
-
-        // 짧은 숨소리·기계음·주변 대화처럼 보이는 결과는 명령으로 처리하지 않습니다.
-        // 일부 모바일 브라우저는 confidence를 0으로 반환하므로, 0은 알 수 없는 값으로 허용합니다.
-        const isLowConfidence = confidence > 0 && confidence < 0.35;
-        if (transcript.length < 2 || isLowConfidence) continue;
-
+        const transcript = result[0].transcript.trim();
+        const confidence = result[0].confidence ?? 0;
+        if (transcript.length < 2 || (confidence > 0 && confidence < 0.35)) continue;
         setMessage(`“${transcript}”라고 들었습니다.`);
         onCommand(transcript);
       }
@@ -139,52 +151,89 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
 
     recognition.onerror = (event) => {
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        shouldRestartRef.current = false;
+        shouldListenRef.current = false;
         setIsListening(false);
-        const errorMessage = '마이크 권한이 필요합니다. 브라우저 설정에서 마이크를 허용해 주세요.';
-        setMessage(errorMessage);
-        speak(errorMessage);
+        setMessage('마이크 권한이 필요합니다. 브라우저 설정에서 허용해 주세요.');
         return;
       }
-
-      // no-speech, aborted, network 오류는 주변 소음이나 모바일 브라우저의
-      // 일시적인 인식 종료일 수 있으므로 onend에서 자동으로 다시 시작합니다.
-      if (shouldRestartRef.current) {
-        setMessage('다시 듣고 있습니다. 천천히 말씀해 주세요.');
-      }
+      if (shouldListenRef.current) setMessage('다시 듣고 있습니다. 천천히 말씀해 주세요.');
     };
 
-    recognition.onstart = () => {
-      setIsListening(true);
-    };
-
+    recognition.onstart = () => setIsListening(true);
     recognition.onend = () => {
-      if (!shouldRestartRef.current) {
+      if (!shouldListenRef.current) {
         setIsListening(false);
         return;
       }
-
-      // Chrome 계열 브라우저는 연속 청취 중에도 일정 시간 뒤 인식을 종료할 수 있어
-      // 짧은 간격으로 자동 재시작합니다.
       window.setTimeout(() => {
-        if (!shouldRestartRef.current) return;
-        try {
-          recognition.start();
-          setIsListening(true);
-        } catch {
-          // 이미 시작된 경우에는 다음 onend에서 다시 시도하지 않습니다.
+        if (shouldListenRef.current) {
+          try { recognition.start(); } catch { /* already starting */ }
         }
       }, 250);
     };
 
-    // 음성 안내가 끝난 뒤 startRecognitionAfterGuide가 인식을 시작합니다.
+    const startAfterGuide = () => {
+      window.setTimeout(() => {
+        if (shouldListenRef.current) {
+          try { recognition.start(); } catch { /* already started */ }
+        }
+      }, 180);
+    };
+
+    if ('speechSynthesis' in window) {
+      const utterance = new SpeechSynthesisUtterance(promptText);
+      utterance.lang = 'ko-KR';
+      utterance.rate = 0.82;
+      utterance.onend = startAfterGuide;
+      utterance.onerror = startAfterGuide;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    } else {
+      startAfterGuide();
+    }
   };
 
-  useEffect(() => () => {
-    shouldRestartRef.current = false;
-    recognitionRef.current?.stop();
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-  }, []);
+  const startListening = async () => {
+    stopListening();
+    shouldListenRef.current = true;
+    setMessage('마이크 사용 권한을 확인하고 있습니다. 허용을 눌러 주세요.');
+
+    let stream: MediaStream;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('media-not-supported');
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+    } catch {
+      shouldListenRef.current = false;
+      const permissionMessage = '마이크 사용을 허용해 주세요. 브라우저 주소창의 사이트 설정에서 마이크 권한을 허용할 수 있습니다.';
+      setMessage(permissionMessage);
+      speak(permissionMessage);
+      return;
+    }
+
+    const apiUrl = getVoiceApiUrl();
+    if (apiUrl) {
+      setIsListening(true);
+      setMessage('음성 서버를 준비하고 있습니다. 안내가 끝나면 말씀해 주세요.');
+      const startCapture = () => startServerRecorder(stream, apiUrl);
+      if ('speechSynthesis' in window) {
+        const utterance = new SpeechSynthesisUtterance(prompt);
+        utterance.lang = 'ko-KR';
+        utterance.rate = 0.82;
+        utterance.onend = startCapture;
+        utterance.onerror = startCapture;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utterance);
+      } else {
+        startCapture();
+      }
+      return;
+    }
+
+    startBrowserRecognition(prompt);
+  };
+
+  useEffect(() => () => stopListening(), []);
 
   return (
     <section className="w-full bg-[#EAF4FF] border-2 border-[#4A90E2] rounded-2xl p-3 shadow-sm" aria-label="음성 안내 및 음성인식">
