@@ -48,6 +48,8 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const streamRef = useRef<MediaStream | null>(null);
   const shouldListenRef = useRef(false);
   const serverBusyRef = useRef(false);
+  const autoResumeRef = useRef(false);
+  const [resumeSignal, setResumeSignal] = useState(0);
 
   const speak = (text: string) => {
     if (!('speechSynthesis' in window)) return;
@@ -86,6 +88,8 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
 
   const finishVoiceCommand = () => {
     shouldListenRef.current = false;
+    autoResumeRef.current = true;
+    setResumeSignal((value) => value + 1);
     recorderRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -289,6 +293,15 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
 
     startBrowserRecognition(prompt);
   };
+
+  useEffect(() => {
+    if (!autoResumeRef.current) return;
+    autoResumeRef.current = false;
+    const timer = window.setTimeout(() => {
+      if (!shouldListenRef.current) void startListening();
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [resumeSignal, prompt]);
 
   useEffect(() => () => stopListening(), []);
 
