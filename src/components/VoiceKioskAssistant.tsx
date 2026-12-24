@@ -56,7 +56,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     utterance.lang = 'ko-KR';
     utterance.rate = 0.82;
     utterance.volume = 1;
-    window.speechSynthesis.speak(utterance);
+    window.setTimeout(() => {
+      window.speechSynthesis.resume();
+      window.speechSynthesis.speak(utterance);
+    }, 80);
   };
 
   const stopListening = () => {
@@ -187,7 +190,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       utterance.onend = startAfterGuide;
       utterance.onerror = startAfterGuide;
       window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
+      window.setTimeout(() => {
+        window.speechSynthesis.resume();
+        window.speechSynthesis.speak(utterance);
+      }, 80);
     } else {
       startAfterGuide();
     }
@@ -217,7 +223,10 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       utterance.onend = requestMicrophone;
       utterance.onerror = requestMicrophone;
       window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterance);
+      window.setTimeout(() => {
+        window.speechSynthesis.resume();
+        window.speechSynthesis.speak(utterance);
+      }, 80);
       window.setTimeout(requestMicrophone, 10000);
       return;
     }
