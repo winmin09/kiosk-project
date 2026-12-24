@@ -111,7 +111,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
       if (apiUrl && streamRef.current) {
         const stream = streamRef.current;
         setIsListening(true);
-        setMessage('다음 화면 안내를 시작합니다. 안내가 끝나면 말씀해 주세요.');
+        setMessage('다음 화면 안내를 시작합니다. 지금 말씀하셔도 됩니다.');
         let started = false;
         const beginRecording = () => {
           if (started || !shouldListenRef.current) return;
@@ -123,14 +123,12 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
           utterance.lang = 'ko-KR';
           utterance.rate = 0.82;
           utterance.volume = 1;
-          utterance.onend = beginRecording;
-          utterance.onerror = beginRecording;
           window.speechSynthesis.cancel();
           window.setTimeout(() => {
             window.speechSynthesis.resume();
             window.speechSynthesis.speak(utterance);
           }, 80);
-          window.setTimeout(beginRecording, 10000);
+          window.setTimeout(beginRecording, 120);
         } else {
           beginRecording();
         }
