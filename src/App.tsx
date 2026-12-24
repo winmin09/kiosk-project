@@ -248,10 +248,9 @@ export default function App() {
       }
     }
 
-    // Transition to step 2 (Main menu panel)
-    setTimeout(() => {
-      setKioskStep(2);
-    }, 300);
+    // Transition to step 2 immediately so the voice assistant receives the
+    // menu-screen prompt instead of replaying the previous dining prompt.
+    setKioskStep(2);
   };
 
   // Step 2: Click Menu Item Card
