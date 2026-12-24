@@ -6,8 +6,6 @@ interface Props {
   onCommand: (transcript: string) => void;
 }
 
-const getVoiceApiUrl = () => (import.meta.env.VITE_VOICE_API_URL as string | undefined) || '/api/transcribe';
-
 export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const [isListening, setIsListening] = useState(false);
   const [status, setStatus] = useState('대기 중');
@@ -15,10 +13,9 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
   const [liveTranscript, setLiveTranscript] = useState('');
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const liveRecognitionRef = useRef<any>(null);
+  const socketRef = useRef<WebSocket | null>(null);
   const listeningRef = useRef(false);
   const sessionActiveRef = useRef(false);
-  const busyRef = useRef(false);
   const commandSentRef = useRef(false);
   const onCommandRef = useRef(onCommand);
   onCommandRef.current = onCommand;
@@ -43,8 +40,8 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     sessionActiveRef.current = false;
     setIsListening(false);
     setStatus('대기 중');
-    liveRecognitionRef.current?.abort();
-    liveRecognitionRef.current = null;
+    socketRef.current?.close();
+    socketRef.current = null;
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
     recorderRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -52,127 +49,71 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   };
 
-  const startLiveTranscription = () => {
-    const recognitionConstructor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!recognitionConstructor) {
-      setLiveTranscript('이 브라우저는 실시간 전사를 지원하지 않습니다. 서버 전사를 기다리는 중입니다.');
-      return;
-    }
-
-    const recognition = new recognitionConstructor();
-    recognition.lang = 'ko-KR';
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    liveRecognitionRef.current = recognition;
-    recognition.onstart = () => setStatus('실시간 전사 연결됨');
-    recognition.onresult = (event: any) => {
-      let text = '';
-      let finalText = '';
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const part = event.results[i][0].transcript;
-        text += part;
-        if (event.results[i].isFinal) finalText += part;
-      }
-      if (text.trim()) setLiveTranscript(text.trim());
-    };
-    recognition.onerror = (event: any) => {
-      const error = event?.error || '알 수 없는 오류';
-      setStatus(`실시간 전사 오류: ${error}`);
-      setMessage('브라우저가 음성을 받지 못했습니다. 마이크 권한과 네트워크를 확인해 주세요.');
-    };
-    recognition.onend = () => {
-      if (listeningRef.current && liveRecognitionRef.current === recognition) {
-        try { recognition.start(); } catch { /* already starting */ }
-      }
-    };
-    try { recognition.start(); } catch { /* browser may already be starting */ }
-  };
-
   const startRecorder = (stream: MediaStream) => {
-    if (!listeningRef.current || busyRef.current) return;
+    if (!listeningRef.current || !sessionActiveRef.current) return;
+    socketRef.current?.close();
 
-    const mimeType = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
+    const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm']
       .find((type) => MediaRecorder.isTypeSupported(type)) || '';
+    const isMp4 = mimeType.includes('mp4');
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${protocol}//${window.location.host}/api/deepgram-stream?format=${isMp4 ? 'mp4' : 'webm'}`);
+    socketRef.current = socket;
+    socket.binaryType = 'arraybuffer';
+
     const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-    const chunks: Blob[] = [];
     recorderRef.current = recorder;
     setIsListening(true);
-    setStatus('녹음 중');
+    setStatus('Deepgram 연결 중');
     setLiveTranscript('');
-    setMessage('듣고 있습니다. 말씀해 주세요.');
+    setMessage('실시간으로 듣고 있습니다. 말씀해 주세요.');
 
-    recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) chunks.push(event.data);
+    socket.onopen = () => {
+      if (!listeningRef.current) return;
+      setStatus('실시간 전사 중');
+      recorder.start(250);
     };
 
-    recorder.onstop = async () => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setStatus('서버 전사 중');
+    socket.onmessage = (event) => {
       try {
-        const type = recorder.mimeType || 'audio/webm';
-        const audio = new Blob(chunks, { type });
-        if (audio.size < 1000) throw new Error('empty-audio');
-
-        const extension = type.includes('mp4') ? 'm4a' : 'webm';
-        const form = new FormData();
-        form.append('audio', audio, `voice.${extension}`);
-        const response = await fetch(getVoiceApiUrl(), { method: 'POST', body: form });
-        const result = await response.json();
-        if (response.status === 429) {
-          const limit = result.rateLimit || {};
-          throw new Error(`rate-limit:${JSON.stringify(limit)}`);
+        const data = JSON.parse(event.data);
+        if (data.type === 'error') {
+          setStatus('Deepgram 오류');
+          setMessage(data.message || '실시간 전사에 실패했습니다.');
+          return;
         }
-        if (!response.ok) throw new Error(result.error || 'transcribe-failed');
-
-        const transcript = String(result.text || '').trim();
-        if (transcript.length < 2) {
-          setLiveTranscript('');
-          setStatus('다시 듣는 중');
-          setMessage('잘 듣지 못했습니다. 다시 듣습니다.');
-        } else if (!commandSentRef.current) {
+        const alternative = data.channel?.alternatives?.[0];
+        const transcript = String(alternative?.transcript || '').trim();
+        if (!transcript) return;
+        setLiveTranscript(transcript);
+        if (data.is_final && !commandSentRef.current && transcript.length >= 2) {
           commandSentRef.current = true;
-          setLiveTranscript(transcript);
           setStatus('인식 완료');
           setMessage(`“${transcript}”라고 들었습니다.`);
           onCommandRef.current(transcript);
-          liveRecognitionRef.current?.abort();
-          liveRecognitionRef.current = null;
+          recorder.stop();
+          socket.close();
         }
-      } catch (error) {
-        console.error('voice transcription error', error);
-        if (error instanceof Error && error.message.startsWith('rate-limit:')) {
-          let detail = 'Groq 제한 정보를 받지 못했습니다.';
-          try {
-            const limit = JSON.parse(error.message.slice('rate-limit:'.length));
-            const remaining = limit.remainingRequests || '알 수 없음';
-            const reset = limit.resetRequests || limit.retryAfter || '알 수 없음';
-            detail = `남은 요청: ${remaining}, 초기화: ${reset}`;
-          } catch { /* use generic detail */ }
-          listeningRef.current = false;
-          setIsListening(false);
-          setStatus('Groq 요청 제한');
-          setMessage(`음성 서버 요청 제한으로 중지했습니다. ${detail}`);
-          liveRecognitionRef.current?.abort();
-          liveRecognitionRef.current = null;
-          streamRef.current?.getTracks().forEach((track) => track.stop());
-          streamRef.current = null;
-        } else {
-          setStatus('전사 오류 - 잠시 후 다시 녹음');
-          setMessage('인식하지 못했습니다. 잠시 후 다시 듣습니다.');
-        }
-      } finally {
-        busyRef.current = false;
-        if (listeningRef.current && streamRef.current && !commandSentRef.current) {
-          window.setTimeout(() => startRecorder(streamRef.current as MediaStream), 3000);
-        }
+      } catch {
+        // Ignore non-JSON websocket frames.
       }
     };
 
-    recorder.start();
-    window.setTimeout(() => {
-      if (recorder.state === 'recording') recorder.stop();
-    }, 8000);
+    socket.onerror = () => {
+      setStatus('Deepgram 연결 오류');
+      setMessage('음성 서버에 연결하지 못했습니다.');
+    };
+
+    socket.onclose = () => {
+      if (!commandSentRef.current && listeningRef.current) {
+        setStatus('Deepgram 연결 종료');
+        setMessage('음성 서버 연결이 종료되었습니다.');
+      }
+    };
+
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0 && socket.readyState === WebSocket.OPEN) socket.send(event.data);
+    };
   };
 
   const startListening = async () => {
@@ -185,8 +126,6 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     setLiveTranscript('');
     setMessage('마이크 권한을 확인하고 있습니다.');
     speakPrompt(prompt);
-    // Safari requires SpeechRecognition to start directly from the tap.
-    startLiveTranscription();
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -197,6 +136,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     } catch (error) {
       console.error('microphone error', error);
       listeningRef.current = false;
+      sessionActiveRef.current = false;
       setIsListening(false);
       setStatus('마이크 권한 필요');
       setMessage('마이크 권한을 허용해 주세요.');
@@ -205,7 +145,6 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
 
   useEffect(() => {
     if (!sessionActiveRef.current || !commandSentRef.current || !streamRef.current) return;
-
     commandSentRef.current = false;
     const stream = streamRef.current;
     const guideDelay = Math.max(3000, prompt.length * 120 + 500);
@@ -213,10 +152,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
     setMessage('다음 화면의 선택지를 안내합니다.');
     speakPrompt(prompt);
     window.setTimeout(() => {
-      if (sessionActiveRef.current && streamRef.current === stream) {
-        startLiveTranscription();
-        startRecorder(stream);
-      }
+      if (sessionActiveRef.current && streamRef.current === stream) startRecorder(stream);
     }, guideDelay);
   }, [prompt]);
 
@@ -237,9 +173,7 @@ export default function VoiceKioskAssistant({ prompt, onCommand }: Props) {
         <div className="min-w-0 flex-1 text-left">
           <p className="text-xs font-black text-[#245B94]" aria-live="polite">현재 상태: {status}</p>
           <p className="text-sm text-slate-700 font-bold leading-snug" aria-live="polite">{message}</p>
-          <p className="mt-1 text-xs text-blue-800 font-bold leading-snug" aria-live="polite">
-            실시간 전사: {liveTranscript || '말씀을 기다리는 중...'}
-          </p>
+          <p className="mt-1 text-xs text-blue-800 font-bold leading-snug" aria-live="polite">실시간 전사: {liveTranscript || '말씀을 기다리는 중...'}</p>
         </div>
       </div>
     </section>
